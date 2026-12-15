@@ -38,6 +38,14 @@ from bs4 import BeautifulSoup
 BASE = "http://localhost:8080"
 OUT = "/Users/ayushpradhan/Documents/Github/sta/static-export"
 
+# Where this export is actually published. Every internal link/asset is
+# already rewritten to a relative path (see module docstring), so BASE only
+# ever survives in SEO-only tags that WordPress emits as absolute URLs:
+# canonical <link>, og:url, JSON-LD schema, oEmbed/RSS feed links. Those get
+# swapped to PRODUCTION_URL in a final pass so they describe where the page
+# actually lives instead of the local dev site that produced it.
+PRODUCTION_URL = "https://undead50.github.io/stauat"
+
 SITEMAP_INDEX = f"{BASE}/wp-sitemap.xml"
 
 session_headers = {"User-Agent": "Mozilla/5.0 (static-export-bot)"}
@@ -279,6 +287,25 @@ def main():
 
     with open(os.path.join(OUT, ".nojekyll"), "w") as f:
         pass
+
+    # Swap the remaining absolute BASE references (SEO-only tags, see
+    # PRODUCTION_URL above) to where this export is actually published.
+    # Covers both the plain form (canonical <link>, og:url) and the
+    # JSON-escaped form (http:\/\/..., inside JSON-LD schema blocks).
+    if PRODUCTION_URL:
+        base_escaped = BASE.replace("/", "\\/")
+        prod_escaped = PRODUCTION_URL.replace("/", "\\/")
+        urls_patched = 0
+        for url_path in pages_html:
+            full = os.path.join(OUT, url_to_out_file(url_path))
+            with open(full, "r", encoding="utf-8") as f:
+                html = f.read()
+            if BASE in html or base_escaped in html:
+                html = html.replace(base_escaped, prod_escaped).replace(BASE, PRODUCTION_URL)
+                with open(full, "w", encoding="utf-8") as f:
+                    f.write(html)
+                urls_patched += 1
+        print(f"  production URL swapped into {urls_patched} page(s)")
 
     print(f"Done. {len(pages_html)} pages, {len(downloaded)} assets, in {OUT}")
 
